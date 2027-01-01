@@ -22,7 +22,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 </head>
 <body>
 <div id="inset"></div>
-<canvas id="cv" role="application" aria-label="Kapış Kapış: iki kişilik oyun. Telefonu masaya yatırın, karşılıklı oturun, ortadaki düğmeye dokunun."></canvas>
+<canvas id="cv" role="application" aria-label="Kapış Kapış: bir ya da iki kişilik oyun. Ortadaki düğmeye dokunun."></canvas>
 <script>
 'use strict';
 {
@@ -38,7 +38,7 @@ const CALM = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 /* ───────── Kayıt ───────── */
 const KEY = 'kapis';
-let save = { k: ['aslan', 'dino'], album: [], mute: false, cups: 0, hat: [null, null], hats: [], recent: [], fin: '' };
+let save = { k: ['aslan', 'dino'], album: [], mute: false, cups: 0, hat: [null, null], hats: [], recent: [], fin: '', solo: 0, bot: [.3, .3] };
 try { save = Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
 // Eski kayıtta oynanmış oyunlar 'yeni' görünmesin
 if (!save.seen) { save.seen = {}; if (save.cups) for (const g of ['balon', 'hokey', 'halat', 'ham', 'es', 'kos', 'kule', 'boya', 'yumurta']) save.seen[g] = 1; }
@@ -87,7 +87,7 @@ function half(p, fn, clip) {
   c.save();
   if (p) { c.translate(W, M); c.rotate(Math.PI); } else c.translate(0, M);
   if (clip) { c.beginPath(); c.rect(0, 0, W, M); c.clip(); }
-  fn(p);
+  const was = BH; BH = SOLO && p === 1; fn(p); BH = was;
   c.restore();
 }
 function off(w, h, fn) {
@@ -105,10 +105,14 @@ function bg(key, fn) {
 }
 
 /* ───────── Oyuncular ───────── */
-const PL = [
+/* solo: 0 iki kişi, 1 Asil tek, 2 Gökalp tek. Tek kişilikte çocuk hep altta (0), Robo üstte (1) olur. */
+const KIDS = [
   { n: 'Asil', c: '#FF7A1F', l: '#FFA04D', ll: '#FFE0BF', d: '#B8420A' },
   { n: 'Gökalp', c: '#12A3F5', l: '#4CC0FF', ll: '#CBEEFF', d: '#07579A' }
 ];
+const ROBO = { n: 'Robo', c: '#8A5BE8', l: '#A98BF2', ll: '#E3D8FF', d: '#4B2A9E' }, PL = [KIDS[0], KIDS[1]]; let SOLO = false, BH = false;
+const kid = p => SOLO && !p ? save.solo - 1 : p, KF = p => SOLO && p ? (save.k[kid(0)] === 'robot' ? 'uzayli' : 'robot') : save.k[kid(p)], HF = p => SOLO && p ? null : save.hat[kid(p)], two = (a, b) => SOLO ? b : a;
+function seats() { SOLO = save.solo > 0; PL[0] = KIDS[save.solo === 2 ? 1 : 0]; PL[1] = SOLO ? ROBO : KIDS[1]; sprites.clear(); bgSlot = null; }
 
 /* ───────── Ses ───────── */
 const SONG = [
@@ -195,9 +199,9 @@ function say(t) {
 /* ───────── Çizim araçları ───────── */
 const FONT = 'ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","Baloo 2",system-ui,sans-serif';
 function txt(s, x, y, size, fill = '#fff', stroke = INK, lw = size * .2, al = 'center') {
-  c.font = `900 ${size}px ${FONT}`; c.textAlign = al; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  c.font = `900 ${size}px ${FONT}`; c.textAlign = al; c.textBaseline = 'middle'; c.lineJoin = 'round'; if (BH) { c.save(); c.translate(x, y); c.rotate(Math.PI); x = y = 0; }
   if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw; c.strokeText(s, x, y); }
-  c.fillStyle = fill; c.fillText(s, x, y);
+  c.fillStyle = fill; c.fillText(s, x, y); if (BH) c.restore();
 }
 const circ = (x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, TAU); };
 const oval = (x, y, a, b, r = 0) => { c.beginPath(); c.ellipse(x, y, a, b, r, 0, TAU); };
@@ -218,6 +222,7 @@ function btn(x, y, r, f, dn, down = 0) {
   c.save(); circ(x, y + r * .11 * down, r * .93); c.clip(); oval(x - r * .2, y - r * .62, r * .62, r * .24, -.25); c.fillStyle = 'rgba(255,255,255,.38)'; c.fill(); c.restore();
 }
 function hand(x, y, s, press) {
+  if (BH) return;
   c.save(); c.translate(x, y); c.scale(s * (1 - press * .08), s * (1 - press * .08)); c.rotate(-.18);
   rr(-8, 0, 17, 46, 9); fs('#fff', 5); c.beginPath(); c.roundRect(-15, 34, 45, 38, 15); fs('#fff', 5);
   rr(-6, 28, 13, 26, 6); c.fillStyle = '#fff'; c.fill();
@@ -390,8 +395,8 @@ const HAT = {
 };
 function hat(h, x, y, r) { if (!HAT[h]) return; c.save(); c.translate(x, y); const q = Math.ceil(r); sprite('h' + h + q, q * 4, q * 4, () => HAT[h][1](q, q * .085)); c.restore(); }
 /* Oyuncunun kendi hayvanı, varsa şapkasıyla */
-function pface(p, x, y, r, mood = 'happy', rot = 0, sx = 1, sy = 1, bare = false) { c.save(); c.translate(x, y); if (rot) c.rotate(rot); if (sx !== 1 || sy !== 1) c.scale(sx, sy); face(save.k[p], 0, 0, r, mood); if (!bare) hat(save.hat[p], 0, 0, r); c.restore(); }
-function pbuddy(p, x, y, r, mood, ph = 0, arm = 0, shirt = PL[p].c) { buddy(save.k[p], x, y, r, mood, ph, arm, shirt); hat(save.hat[p], x, y - Math.abs(Math.sin(ph)) * r * .1, r); }
+function pface(p, x, y, r, mood = 'happy', rot = 0, sx = 1, sy = 1, bare = false) { c.save(); c.translate(x, y); if (rot) c.rotate(rot); if (sx !== 1 || sy !== 1) c.scale(sx, sy); face(KF(p), 0, 0, r, mood); if (!bare) hat(HF(p), 0, 0, r); c.restore(); }
+function pbuddy(p, x, y, r, mood, ph = 0, arm = 0, shirt = PL[p].c) { buddy(KF(p), x, y, r, mood, ph, arm, shirt); hat(HF(p), x, y - Math.abs(Math.sin(ph)) * r * .1, r); }
 function shade(k, x, y, r, col = '#4B2F6B') {
   c.save(); c.translate(x, y); const q = Math.ceil(r), w = q * 4;
   sprite('s' + k + col + q, w, w, () => { drawFace(k, q, 'happy'); c.globalCompositeOperation = 'source-in'; c.fillStyle = col; c.fillRect(-w / 2, -w / 2, w, w); }); c.restore();
@@ -453,7 +458,7 @@ function drawParts() {
     if (p.k === 'dot') { circ(p.x, p.y, p.r * (1 - q * .6)); c.fillStyle = p.col; c.fill(); }
     else if (p.k === 'conf') { c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.scale(1, Math.cos(p.rot * 2)); c.fillStyle = p.col; c.fillRect(-p.r, -p.r * .6, p.r * 2, p.r * 1.2); c.restore(); }
     else if (p.k === 'ring') { circ(p.x, p.y, p.r * (.3 + q * .7)); c.strokeStyle = p.col; c.lineWidth = 9 * (1 - q); c.stroke(); }
-    else { c.save(); c.translate(p.x, p.y); if (p.p) c.rotate(Math.PI); const s = outBack(q * 4); c.scale(s, s); txt(p.s, 0, 0, p.size, p.col); c.restore(); }
+    else { c.save(); c.translate(p.x, p.y); if (p.p && !SOLO) c.rotate(Math.PI); const s = outBack(q * 4); c.scale(s, s); txt(p.s, 0, 0, p.size, p.col); c.restore(); }
   } c.globalAlpha = 1;
 }
 
@@ -464,7 +469,7 @@ const go = s => { if (!trans) trans = { t: 0, next: s, done: false }; };
 const hit = (x, y, r, fn) => hits.push({ x, y, r, fn });
 const hitL = (p, x, y, r, fn) => { const [a, b] = toG(p, x, y); hit(a, b, r, fn); };
 function down(id, x, y) {
-  const [gx, gy] = toGame(x, y), p = gy < M ? 1 : 0, [lx, ly] = toL(p, gx, gy), e = { id, p, x: gx, y: gy, lx, ly }; ptr.set(id, e);
+  const [gx, gy] = toGame(x, y), p = gy < M && !SOLO ? 1 : 0, [lx, ly] = toL(p, gx, gy), e = { id, p, x: gx, y: gy, lx, ly }; ptr.set(id, e);
   if (trans) return;
   for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if ((h.x - gx) ** 2 + (h.y - gy) ** 2 < h.r * h.r) { h.fn(e); return; } }
   if (scene.down) scene.down(e);
@@ -492,8 +497,9 @@ function name(p, y, size = 40) { c.font = `900 ${size}px ${FONT}`; const w = c.m
 /* ───────── Ana ekran ───────── */
 function Home() {
   cup = null; const jig = [0, 0], mood = ['happy', 'happy'];
-  const next = (p, d) => { const L = [...HERO, ...save.album]; let i = L.indexOf(save.k[p]); do i = (i + d + L.length) % L.length; while (L[i] === save.k[1 - p]); save.k[p] = L[i]; store(); jig[p] = 1; mood[p] = 'joy'; S.jump(); say(K[L[i]].n); };
-  const wear = p => { if (!save.hats.length) { S.no(); say('Kupayı bitirin, şapka kazanın!'); return; } const L = [null, ...save.hats], i = (L.indexOf(save.hat[p]) + 1) % L.length; save.hat[p] = L[i]; store(); jig[p] = 1; mood[p] = 'joy'; S.coin(); say(L[i] ? HAT[L[i]][0] : 'Şapkasız'); };
+  const next = (p, d) => { const L = [...HERO, ...save.album], q = kid(p); let i = L.indexOf(save.k[q]); do i = (i + d + L.length) % L.length; while (L[i] === save.k[1 - q]); save.k[q] = L[i]; store(); jig[p] = 1; mood[p] = 'joy'; S.jump(); say(K[L[i]].n); };
+  const wear = p => { if (!save.hats.length) { S.no(); say(two('Kupayı bitirin, şapka kazanın!', 'Kupayı bitir, şapka kazan!')); return; } const L = [null, ...save.hats], q = kid(p), i = (L.indexOf(save.hat[q]) + 1) % L.length; save.hat[q] = L[i]; store(); jig[p] = 1; mood[p] = 'joy'; S.coin(); say(L[i] ? HAT[L[i]][0] : 'Şapkasız'); };
+  const mode = () => { save.solo = (save.solo + 1) % 3; store(); seats(); jig[0] = 1; mood[0] = 'joy'; jig[1] = 1; mood[1] = 'joy'; S.coin(); say(two('İki kişilik! Asil ve Gökalp!', `Tek kişilik! ${PL[0].n}, rakibin Robo!`)); };
   return {
     down(e) { burst(e.x, e.y, CONF, 9, 200, 7); S.pop(); },
     update(dt) { for (const p of [0, 1]) { jig[p] = Math.max(0, jig[p] - dt * 1.6); if (!jig[p]) mood[p] = 'happy'; } },
@@ -504,9 +510,10 @@ function Home() {
         oval(W / 2, cy + R * 1.08, R * 1.05, R * .2); c.fillStyle = PL[p].d; c.globalAlpha = .45; c.fill(); c.globalAlpha = 1;
         const b = Math.sin(T * 2.6 + p * 2) * .025, j = Math.sin(jig[p] * 12) * jig[p] * .22;
         pface(p, W / 2, cy - Math.sin(jig[p] * Math.PI) * 26, R, mood[p], j, 1 - b, 1 + b);
+        if (BH) { hitL(p, W / 2, cy, R * 1.1, () => { jig[1] = 1; mood[1] = 'joy'; S.jump(); say('Merhaba! Ben Robo!'); }); name(p, M - PAD - 30, 36); return; }
         for (const e of [-1, 1]) { const x = W / 2 + e * 165; circ(x, cy, 27); fs('#fff', 5); c.beginPath(); c.moveTo(x - e * 6, cy - 11); c.lineTo(x + e * 7, cy); c.lineTo(x - e * 6, cy + 11); c.strokeStyle = PL[p].d; c.lineWidth = 7; c.stroke(); hitL(p, x, cy, 44, () => next(p, e)); }
         hitL(p, W / 2, cy, R * 1.1, () => next(p, 1)); name(p, M - PAD - 30, 36);
-        const hx = W - 42, hy = M - PAD - 32; circ(hx, hy, 27); fs('#fff', 4.5); if (save.hats.length) hat(save.hat[p] || save.hats[0], hx, hy + (save.hat[p] === 'gozluk' || save.hat[p] === 'kulaklik' ? 3 : 16), 15); else { c.globalAlpha = .35; hat('parti', hx, hy + 17, 15); c.globalAlpha = 1; } hitL(p, hx, hy, 38, () => wear(p));
+        const hx = W - 42, hy = M - PAD - 32; circ(hx, hy, 27); fs('#fff', 4.5); if (save.hats.length) hat(HF(p) || save.hats[0], hx, hy + (HF(p) === 'gozluk' || HF(p) === 'kulaklik' ? 3 : 16), 15); else { c.globalAlpha = .35; hat('parti', hx, hy + 17, 15); c.globalAlpha = 1; } hitL(p, hx, hy, 38, () => wear(p));
       });
       seam();
       // başlık halkası: iki çocuk da kendi yönünden okur
@@ -516,6 +523,10 @@ function Home() {
       btn(46, M, 32, '#fff', '#C9BEDA'); for (const a of [-1, 1]) for (const b of [-1, 1]) { rr(46 + a * 9 - 7, M + b * 9 - 7, 14, 14, 4); fs(['#FF4D6D', '#FFB52E', '#4CC0FF', '#7AD13F'][(a + 1) + (b + 1) / 2]); }
       hit(46, M, 42, () => { S.tap(); go(List()); });
       btn(W - 46, M, 32, '#fff', '#C9BEDA'); egg(W - 46, M + 1, 15, '#4CC0FF'); hit(W - 46, M, 42, () => { S.tap(); go(Album()); });
+      // kişi sayısı düğmesi: 2 kişi, Asil tek, Gökalp tek
+      const ox = W - 42, oy = PAD + 30; circ(ox, oy, 29); fs('#fff', 4.5); const man = (x, y, q, f) => { c.beginPath(); c.arc(x, y + q * 1.75, q * 1.25, Math.PI, 0); c.closePath(); fs(f, 3); circ(x, y, q * .82); fs(f, 3); };
+      if (SOLO) man(ox, oy - 6, 12, PL[0].c); else { man(ox + 9, oy - 6, 9, PL[1].c); man(ox - 9, oy - 2, 9, PL[0].c); }
+      rr(ox - 31, oy + 23, 62, 22, 11); fs('#FFD23F', 3.5); txt(two('2 kişi', '1 kişi'), ox, oy + 35, 15, INK, null); hit(ox, oy + 8, 44, mode);
       const sx = 40, sy = H - PAD - 30; circ(sx, sy, 24); fs('#fff', 4.5); poly(sx - 11, sy - 5, sx - 5, sy - 5, sx + 2, sy - 11, sx + 2, sy + 11, sx - 5, sy + 5, sx - 11, sy + 5); fs(PL[0].d);
       c.strokeStyle = PL[0].d; c.lineWidth = 3.5; c.beginPath(); if (save.mute) { c.moveTo(sx + 7, sy - 5); c.lineTo(sx + 15, sy + 5); c.moveTo(sx + 15, sy - 5); c.lineTo(sx + 7, sy + 5); } else { c.arc(sx + 3, sy, 7, -.8, .8); c.moveTo(sx + 12, sy - 8.5); c.arc(sx + 3, sy, 12.5, -.75, .75); } c.stroke();
       hit(sx, sy, 34, () => { save.mute = !save.mute; store(); if (A.out) A.out.gain.value = save.mute ? 0 : .9; if (save.mute && window.speechSynthesis) speechSynthesis.cancel(); else S.coin(); });
@@ -539,7 +550,7 @@ const ICON = {
 function potato(x, y, r, hot) { c.save(); c.translate(x, y); c.rotate(-.12); c.beginPath(); c.moveTo(-r * 1.05, r * .1); c.bezierCurveTo(-r * 1.15, -r * .85, -r * .1, -r, r * .4, -r * .78); c.bezierCurveTo(r * 1.25, -r * .5, r * 1.2, r * .7, r * .35, r * .84); c.bezierCurveTo(-r * .4, r * 1.02, -r, r * .8, -r * 1.05, r * .1); fs(`rgb(${lerp(217, 255, hot) | 0},${lerp(160, 82, hot) | 0},${lerp(92, 48, hot) | 0})`, r * .13); for (const [a, b] of [[-.7, -.2], [.72, -.3], [.6, .45], [-.5, .5]]) { oval(a * r, b * r, r * .08, r * .05); fs('rgba(90,45,20,.5)'); } const e = hot > .55; for (const q of [-1, 1]) { oval(q * r * .32, -r * .12, r * (e ? .16 : .11), r * (e ? .2 : .14)); fs(e ? '#fff' : INK, e ? r * .07 : 0); if (e) { circ(q * r * .32, -r * .08, r * .07); fs(INK); } } if (e) { oval(0, r * .34, r * .2, r * .22); fs('#7A1733', r * .07); } else { c.beginPath(); c.moveTo(-r * .2, r * .24); c.quadraticCurveTo(0, r * .46, r * .2, r * .24); c.strokeStyle = INK; c.lineWidth = r * .1; c.stroke(); } c.restore(); }
 function fish(x, y, r, d, col, rot = 0, ph = 0) { c.save(); c.translate(x, y); c.rotate(rot); c.scale(d, 1); c.save(); c.translate(-r * .9, 0); c.scale(1 + Math.sin(ph) * .2, 1); poly(0, 0, -r * .85, -r * .62, -r * .62, 0, -r * .85, r * .62); fs(col, r * .2); c.restore(); oval(0, 0, r * 1.15, r * .76); fs(col, r * .2); oval(-r * .05, r * .3, r * .7, r * .26); fs('rgba(255,255,255,.35)'); circ(r * .55, -r * .16, r * .23); fs('#fff', r * .1); circ(r * .6, -r * .15, r * .1); fs(INK); c.restore(); }
 function ball(x, y, r) { circ(x, y, r); fs('#fff', r * .2); c.save(); circ(x, y, r * .92); c.clip(); c.fillStyle = INK; const pent = (a, b, q, o) => { c.beginPath(); for (let i = 0; i < 5; i++) { const t = o + i / 5 * TAU; c.lineTo(x + a + Math.cos(t) * q, y + b + Math.sin(t) * q); } c.fill(); }; pent(0, 0, r * .36, -Math.PI / 2); for (let i = 0; i < 5; i++) { const t = -Math.PI / 2 + i / 5 * TAU; pent(Math.cos(t) * r * .98, Math.sin(t) * r * .98, r * .32, t + Math.PI); c.strokeStyle = INK; c.lineWidth = r * .09; c.beginPath(); c.moveTo(x + Math.cos(t) * r * .34, y + Math.sin(t) * r * .34); c.lineTo(x + Math.cos(t) * r * .7, y + Math.sin(t) * r * .7); c.stroke(); } c.restore(); }
-function ship(p, x, y, r, tilt, mood) { c.save(); c.translate(x, y); c.rotate(tilt); const f = 1 + Math.sin(T * 40) * .2; poly(-r * .38, r * 1.1, r * .38, r * 1.1, 0, r * (1.1 + .75 * f)); fs('#FFB52E', 4); for (const e of [-1, 1]) { poly(e * r * .6, r * .2, e * r * 1.3, r * 1.15, e * r * .5, r * 1.05); fs(PL[p].d, 4.5); } c.beginPath(); c.moveTo(0, -r * 1.55); c.bezierCurveTo(r * 1.05, -r * .8, r * .95, r * .6, r * .62, r * 1.15); c.lineTo(-r * .62, r * 1.15); c.bezierCurveTo(-r * .95, r * .6, -r * 1.05, -r * .8, 0, -r * 1.55); fs(PL[p].c, 5); circ(0, -r * .1, r * .66); fs('#D8F4FF', 4.5); face(save.k[p], 0, -r * .04, r * .46, mood); c.restore(); }
+function ship(p, x, y, r, tilt, mood) { c.save(); c.translate(x, y); c.rotate(tilt); const f = 1 + Math.sin(T * 40) * .2; poly(-r * .38, r * 1.1, r * .38, r * 1.1, 0, r * (1.1 + .75 * f)); fs('#FFB52E', 4); for (const e of [-1, 1]) { poly(e * r * .6, r * .2, e * r * 1.3, r * 1.15, e * r * .5, r * 1.05); fs(PL[p].d, 4.5); } c.beginPath(); c.moveTo(0, -r * 1.55); c.bezierCurveTo(r * 1.05, -r * .8, r * .95, r * .6, r * .62, r * 1.15); c.lineTo(-r * .62, r * 1.15); c.bezierCurveTo(-r * .95, r * .6, -r * 1.05, -r * .8, 0, -r * 1.55); fs(PL[p].c, 5); circ(0, -r * .1, r * .66); fs('#D8F4FF', 4.5); face(KF(p), 0, -r * .04, r * .46, mood); c.restore(); }
 Object.assign(ICON, {
   kartopu(r) { for (const [a, b, q] of [[-.4, .42, .46], [.42, .4, .46], [0, -.32, .5]]) { circ(a * r, b * r, q * r); fs('#fff', r * .08); circ((a - .14) * r, (b - .14) * r, q * r * .24); fs('#D6EEFB'); } c.strokeStyle = '#fff'; c.lineWidth = r * .1; for (const a of [-.4, 0, .4]) { c.beginPath(); c.moveTo(a * r + r * .5, -r * .92 + Math.abs(a) * r * .2); c.lineTo(a * r + r * .72, -r * 1.15 + Math.abs(a) * r * .2); c.stroke(); } },
   patates(r) { potato(0, r * .16, r * .72, .7); c.strokeStyle = '#fff'; c.lineWidth = r * .1; c.lineCap = 'round'; for (const a of [-.4, 0, .4]) { c.beginPath(); c.moveTo(a * r, -r * .66); c.quadraticCurveTo(a * r + r * .16, -r * .84, a * r, -r * 1.02); c.stroke(); } },
@@ -599,7 +610,7 @@ function cupDots() { if (!cup) return; for (let i = 0; i < 5; i++) { const x = W
 /* Çark: sıradaki oyunu, yıldızı az olan çocuk çevirir */
 function Wheel() {
   const free = shuffle(races().filter(g => !cup.list.includes(g))), rank = g => (save.seen[g] ? 1 : 0) + (save.recent.includes(g) ? 20 - save.recent.indexOf(g) : 0);
-  const ids = shuffle(free.sort((a, b) => rank(a) - rank(b)).slice(0, 6)), n = ids.length, seg = TAU / n, who = cup.s[0] === cup.s[1] ? (Math.random() < .5 ? 0 : 1) : cup.s[0] < cup.s[1] ? 0 : 1, PA = who ? -Math.PI / 2 : Math.PI / 2;
+  const ids = shuffle(free.sort((a, b) => rank(a) - rank(b)).slice(0, 6)), n = ids.length, seg = TAU / n, who = SOLO ? 0 : cup.s[0] === cup.s[1] ? (Math.random() < .5 ? 0 : 1) : cup.s[0] < cup.s[1] ? 0 : 1, PA = who ? -Math.PI / 2 : Math.PI / 2;
   let a = rnd(0, TAU), a0 = 0, a1 = 0, st = 0, t = 0, q = 0, idx = -1, lastSeg = -1, wig = [0, 0], told = false;
   const spin = () => { if (st) return; st = 1; q = 0; idx = Math.random() * n | 0; a0 = a; a1 = PA - (idx + .5 + rnd(-.3, .3)) * seg; while (a1 < a0 + TAU * 4) a1 += TAU; S.jump(); };
   return {
@@ -630,14 +641,14 @@ function Wheel() {
 function Gift(then) {
   const h = pick(Object.keys(HAT).filter(k => !save.hats.includes(k))), n = [0, 0]; let t = 0, wob = 0, open = 0, told = false;
   return {
-    down(e) { if (open || t < .4) { if (open) { burst(e.x, e.y, CONF, 12, 260, 8); S.pop(); } return; } if (n[e.p] < 4) { n[e.p]++; wob = 1; S.hit(); burst(W / 2, M, ['#FFD23F', '#fff'], 8, 260, 7); if (n[0] + n[1] >= 8) { open = .001; save.hats.push(h); for (const p of [0, 1]) if (!save.hat[p]) save.hat[p] = h; store(); S.win(); confetti(0, 50); confetti(1, 50); burst(W / 2, M, CONF, 50, 480, 11); say(`Yeni şapka! ${HAT[h][0]}! İkiniz de takabilirsiniz!`); } } else ring(W / 2, M, PL[1 - e.p].c, 130); },
-    update(dt) { t += dt; wob = Math.max(0, wob - dt * 3); if (open) open += dt; if (!told && t > .3) { told = true; say('Hediye geldi! İkiniz birden kutuya vurun!'); } }, get opened() { return open > 0; },
+    down(e) { if (open || t < .4) { if (open) { burst(e.x, e.y, CONF, 12, 260, 8); S.pop(); } return; } if (n[e.p] < 4) { n[e.p]++; wob = 1; S.hit(); burst(W / 2, M, ['#FFD23F', '#fff'], 8, 260, 7); if (n[0] + n[1] >= 8) { open = .001; save.hats.push(h); for (const p of SOLO ? [kid(0)] : [0, 1]) if (!save.hat[p]) save.hat[p] = h; store(); S.win(); confetti(0, 50); confetti(1, 50); burst(W / 2, M, CONF, 50, 480, 11); say(`Yeni şapka! ${HAT[h][0]}! ${two('İkiniz de takabilirsiniz', 'Artık senin')}!`); } } else ring(W / 2, M, PL[1 - e.p].c, 130); },
+    update(dt) { t += dt; wob = Math.max(0, wob - dt * 3); if (open) open += dt; if (!told && t > .3) { told = true; say(two('Hediye geldi! İkiniz birden kutuya vurun!', 'Hediye geldi! Kutuya vur!')); } if (SOLO && !open && t > 1 && n[1] < 4 && n[1] < n[0] && !trans) this.down({ p: 1, x: W / 2, y: M }); }, get opened() { return open > 0; },
     draw() {
       for (const p of [0, 1]) half(p, () => { c.fillStyle = PL[p].c; c.fillRect(0, 0, W, M); c.save(); c.beginPath(); c.rect(0, 0, W, M); c.clip(); rays(p, open ? '#FFD23F' : PL[p].l, 0, 14, .25); c.restore(); }); seam();
       const z = outBack(t * 2);
       if (!open) { c.save(); c.translate(W / 2, M); c.rotate(Math.PI / 2 + Math.sin(T * 30) * wob * .12 + Math.sin(T * 3) * .04); c.scale(z * (1 + wob * .08), z * (1 + wob * .08)); rr(-78, -50, 156, 118, 14); fs('#E5254F', 7); c.fillStyle = '#FFD23F'; c.fillRect(-15, -48, 30, 114); rr(-90, -76, 180, 40, 12); fs('#FF4D6D', 7); c.fillStyle = '#FFD23F'; c.fillRect(-15, -73, 30, 34); for (const e of [-1, 1]) { oval(e * 32, -92, 32, 16, e * -.4); fs('#FFD23F', 6); } circ(0, -86, 12); fs('#FFB52E', 5); c.restore(); }
       else { const y = outBack(open * 2); circ(W / 2, M, 104 * y); fs('#fff', 7); for (const p of [0, 1]) half(p, () => { c.save(); c.beginPath(); c.rect(0, 0, W, 104); c.clip(); c.restore(); }); c.save(); c.translate(W / 2, M); c.rotate(T * .6); c.scale(y, y); hat(h, 0, HAT[h][0] === 'Güneş gözlüğü' || h === 'kulaklik' ? 6 : 66, 62); c.restore(); }
-      const cy = Math.min(M - PAD - 62, M * .72 + 20); for (const p of [0, 1]) half(p, () => { if (open) { c.save(); c.translate(W / 2, cy - Math.abs(Math.sin(T * 5 + p)) * 12); c.rotate(Math.sin(T * 5) * .08); face(save.k[p], 0, 0, 44, 'joy'); hat(h, 0, 0, 44); c.restore(); txt(HAT[h][0], W / 2, 132, 26); } else { for (let i = 0; i < 4; i++) { circ(W / 2 + (i - 1.5) * 38, cy + 26, 13); fs(i < n[p] ? '#FFD23F' : '#fff', 4); } if (n[p] < 4) hand(W / 2 - 4, 112 + Math.abs(Math.sin(T * 7)) * 16, 1.2, Math.sin(T * 7) ** 2 < .3 ? 1 : 0); } });
+      const cy = Math.min(M - PAD - 62, M * .72 + 20); for (const p of [0, 1]) half(p, () => { if (open) { c.save(); c.translate(W / 2, cy - Math.abs(Math.sin(T * 5 + p)) * 12); c.rotate(Math.sin(T * 5) * .08); face(KF(p), 0, 0, 44, 'joy'); hat(h, 0, 0, 44); c.restore(); txt(HAT[h][0], W / 2, 132, 26); } else { for (let i = 0; i < 4; i++) { circ(W / 2 + (i - 1.5) * 38, cy + 26, 13); fs(i < n[p] ? '#FFD23F' : '#fff', 4); } if (n[p] < 4) hand(W / 2 - 4, 112 + Math.abs(Math.sin(T * 7)) * 16, 1.2, Math.sin(T * 7) ** 2 < .3 ? 1 : 0); } });
       if (open > 1.4) { btn(46, M, 32, '#FFD23F', '#D99A00'); house(46, M, 16, INK); hit(46, M, 46, () => { S.tap(); go(Home()); }); btn(W - 46, M, 32, '#5CD65C', '#2B9A3B'); c.beginPath(); c.moveTo(W - 54, M - 13); c.lineTo(W - 32, M); c.lineTo(W - 54, M + 13); c.closePath(); fs('#fff', 4); hit(W - 46, M, 46, () => { S.go(); startCup(); }); }
     }
   };
@@ -648,7 +659,7 @@ function Intro(id) {
   const g = GAMES[id], ready = [0, 0], mod = chooseMod(id); let t = 0, wait = 0, told = false;
   return {
     song: songOf(id), mod,
-    update(dt) { t += dt; if (!told && t > .25) { told = true; say(g.n + '! ' + g.say + (mod ? ' Sürpriz! ' + g.mods[mod] + '!' : '')); if (mod) S.goal(); } for (const p of [0, 1]) if (ready[p]) ready[p] = Math.min(1, ready[p] + dt * 6); if (ready[0] && ready[1]) { wait += dt; if (wait > .45) go(Play(id, mod)); } },
+    update(dt) { t += dt; if (!told && t > .25) { told = true; if (SOLO) { ready[1] = .01; } say(g.n + '! ' + two(g.say, g.solo || g.say) + (mod ? ' Sürpriz! ' + g.mods[mod] + '!' : '')); if (mod) S.goal(); } for (const p of [0, 1]) if (ready[p]) ready[p] = Math.min(1, ready[p] + dt * 6); if (ready[0] && ready[1]) { wait += dt; if (wait > .45) go(Play(id, mod)); } },
     draw() {
       c.fillStyle = g.col; c.fillRect(0, 0, W, H);
       const by = M - PAD - 62, iy = (92 + by - 62) / 2 + 12, r = Math.min(74, (by - 62 - 92) / 2.1);
@@ -661,7 +672,7 @@ function Intro(id) {
         const d = ready[p]; btn(W / 2, by, 54, d ? '#5CD65C' : PL[p].c, d ? '#2B9A3B' : PL[p].d, d); c.save(); c.translate(W / 2, by + d * 6);
         if (d) { c.beginPath(); c.moveTo(-22, 2); c.lineTo(-6, 18); c.lineTo(24, -16); c.strokeStyle = '#fff'; c.lineWidth = 13; c.stroke(); } else { const b = 1 + Math.sin(t * 6) * .05; c.scale(b, b); pface(p, 0, 0, 27, 'happy'); } c.restore();
         txt(d ? 'Hazır!' : 'Bas', W / 2 + (d ? 104 : 88), by, 26);
-        hitL(p, W / 2, by, 92, () => { if (!ready[p]) { ready[p] = .01; S.star(p * 2); } });
+        if (!BH) hitL(p, W / 2, by, 92, () => { if (!ready[p]) { ready[p] = .01; S.star(p * 2); } });
       });
       if (g.coop) { rr(W / 2 - 60, M - 16, 120, 32, 16); fs('#fff', 4); for (const e of [-1, 1]) { circ(W / 2 + e * 20, M, 9); fs(PL[e < 0 ? 0 : 1].c, 3); } c.fillStyle = INK; c.fillRect(W / 2 - 6, M - 2, 12, 4); c.fillRect(W / 2 - 2, M - 6, 4, 12); } else if (cup) cupDots(); else seam();
     }
@@ -670,7 +681,7 @@ function Intro(id) {
 
 /* Oyun çerçevesi: geri sayım, süre çubuğu, puanlar, basılı tutunca çıkış */
 function Play(id, mod) {
-  const def = GAMES[id], g = def.make(mod); g.score = g.score || [0, 0];
+  const def = GAMES[id], g = def.make(mod); g.score = g.score || [0, 0]; const robo = SOLO ? Bot(id, g, 1, save.bot[kid(0)]) : null;
   let cd = 3.3, left = def.time || 0, end = 0, win = null, hold = 0, holdId = null, lastTick = 4, warn = 0;
   const finish = w => { if (end) return; end = .001; win = w; S.whistle(); if (g.onEnd) g.onEnd(w); };
   g.finish = finish;
@@ -684,7 +695,7 @@ function Play(id, mod) {
       if (def.time) { left -= dt; if (left < 5 && Math.ceil(left) !== warn) { warn = Math.ceil(left); if (warn > 0) S.tick(); } if (left <= 0) { left = 0; const s = g.final ? g.final() : g.score; finish(s[0] === s[1] ? -1 : s[0] > s[1] ? 0 : 1); return; } }
       // Güvenlik ağı: hiçbir yarış sonsuza dek sürmez
       if (!def.coop && !def.time && cd < -100) { const s = g.final ? g.final() : g.score; finish(s[0] === s[1] ? -1 : s[0] > s[1] ? 0 : 1); return; }
-      g.update(dt);
+      if (robo) robo(dt); g.update(dt);
     },
     draw() {
       g.draw();
@@ -702,15 +713,16 @@ function Play(id, mod) {
 /* Sonuç: kazanan 2, diğeri 1 yıldız alır. Kimse eli boş kalmaz. */
 function Result(id, score, win, def) {
   const gain = win < 0 ? [2, 2] : [win === 0 ? 2 : 1, win === 1 ? 2 : 1]; if (cup) { cup.s[0] += gain[0]; cup.s[1] += gain[1]; }
+  if (SOLO && win >= 0) { const i = kid(0); save.bot[i] = clamp(save.bot[i] + (win ? -.12 : .06), 0, 1); store(); }
   let t = 0, shown = 0, said = false;
   return {
     down(e) { burst(e.x, e.y, CONF, 12, 260, 8); S.pop(); },
-    update(dt) { t += dt; if (!said && t > .3) { said = true; S.win(); confetti(win < 0 ? 0 : win, 50); if (win < 0) confetti(1, 50); say(win < 0 ? 'Berabere! İkiniz de harikasınız!' : `${PL[win].n} kazandı! ${PL[1 - win].n}, sen de çok iyiydin!`); } const n = clamp(Math.floor((t - .8) / .3), 0, 2); if (n > shown) { shown = n; S.star(n); } if (win >= 0 && Math.random() < dt * 6 && t < 4) confetti(win, 3); },
+    update(dt) { t += dt; if (!said && t > .3) { said = true; S.win(); confetti(win < 0 ? 0 : win, 50); if (win < 0) confetti(1, 50); say(win < 0 ? two('Berabere! İkiniz de harikasınız!', 'Berabere! Harikasın!') : SOLO ? (win ? `Bu sefer Robo kazandı! ${PL[0].n}, çok iyiydin!` : `${PL[0].n} kazandı! Harikasın!`) : `${PL[win].n} kazandı! ${PL[1 - win].n}, sen de çok iyiydin!`); } const n = clamp(Math.floor((t - .8) / .3), 0, 2); if (n > shown) { shown = n; S.star(n); } if (win >= 0 && Math.random() < dt * 6 && t < 4) confetti(win, 3); },
     draw() {
       const cy = (128 + M - PAD - 76) / 2 + 10, R = Math.min(66, (M - PAD - 210) / 2.45);
       for (const p of [0, 1]) half(p, () => {
         const w = win < 0 || win === p; c.fillStyle = PL[p].c; c.fillRect(0, 0, W, M); c.save(); c.beginPath(); c.rect(0, 0, W, M); c.clip(); rays(p, w ? '#FFD23F' : PL[p].l, cy, 12, w ? .5 : .08); c.restore();
-        const jump = w ? Math.abs(Math.sin(t * 5)) * 16 : Math.abs(Math.sin(t * 3)) * 4; pface(p, W / 2, cy - jump, R, w ? 'joy' : 'happy', w ? Math.sin(t * 5) * .08 : 0, 1, 1, w); if (w) crown(W / 2, cy - jump - R * (K[save.k[p]].ear === 'long' ? 1.75 : 1.28), R * .42);
+        const jump = w ? Math.abs(Math.sin(t * 5)) * 16 : Math.abs(Math.sin(t * 3)) * 4; pface(p, W / 2, cy - jump, R, w ? 'joy' : 'happy', w ? Math.sin(t * 5) * .08 : 0, 1, 1, w); if (w) crown(W / 2, cy - jump - R * (K[KF(p)].ear === 'long' ? 1.75 : 1.28), R * .42);
         txt(win < 0 ? 'Berabere!' : w ? 'Kazandın!' : 'Çok iyiydin!', W / 2, 66, 32);
         rr(W / 2 - 74, M - PAD - 68, 148, 66, 33); fs('rgba(43,27,61,.82)');
         for (let i = 0; i < gain[p]; i++) { const s = outBack((t - .8 - i * .3) * 3); if (t > .8 + i * .3) { c.save(); c.translate(W / 2 + (i - (gain[p] - 1) / 2) * 62, M - PAD - 34); c.scale(s, s); star(0, 0, 28); c.restore(); } }
@@ -728,12 +740,12 @@ function Final(baby, isNew, from = 'yumurta') {
   const leave = then => () => { S.tap(); cup && Object.keys(HAT).some(h => !save.hats.includes(h)) ? go(Gift(then)) : then(); };
   return {
     down(e) { burst(e.x, e.y, CONF, 12, 260, 8); S.pop(); },
-    update(dt) { t += dt; if (!said && t > .4) { said = true; S.win(); say({ yumurta: `Yumurtadan ${K[baby].n} çıktı! `, camur: `Çamurun altından ${K[baby].n} çıktı! `, roket: `Uzayda ${K[baby].n} ile tanıştınız! ` }[from] + (s ? `Asil ${s[0]} yıldız, Gökalp ${s[1]} yıldız topladı. ` : '') + 'Aferin ikinize!'); } if (Math.random() < dt * 9 && t < 7) confetti(Math.random() < .5 ? 0 : 1, 3); },
+    update(dt) { t += dt; if (!said && t > .4) { said = true; S.win(); say({ yumurta: `Yumurtadan ${K[baby].n} çıktı! `, camur: `Çamurun altından ${K[baby].n} çıktı! `, roket: `Uzayda ${K[baby].n} ile ${two('tanıştınız', 'tanıştın')}! ` }[from] + (s ? `${PL[0].n} ${s[0]} yıldız, ${PL[1].n} ${s[1]} yıldız topladı. ` : '') + two('Aferin ikinize!', 'Aferin sana!')); } if (Math.random() < dt * 9 && t < 7) confetti(Math.random() < .5 ? 0 : 1, 3); },
     draw() {
       const cy = (128 + M - PAD - 66) / 2 + 14, R = Math.min(58, (M - PAD - 215) / 2);
       for (const p of [0, 1]) half(p, () => {
         c.fillStyle = PL[p].c; c.fillRect(0, 0, W, M); c.save(); c.beginPath(); c.rect(0, 0, W, M); c.clip(); rays(p, PL[p].l, 0, 14, .2); c.restore();
-        const j = Math.abs(Math.sin(t * 4 + p)) * 12; pface(p, W / 2 - (s ? 70 : 0), cy - j, R, 'joy', Math.sin(t * 4) * .07, 1, 1, s && s[p] >= s[1 - p]); if (s && s[p] >= s[1 - p]) crown(W / 2 - 70, cy - j - R * (K[save.k[p]].ear === 'long' ? 1.75 : 1.3), R * .42);
+        const j = Math.abs(Math.sin(t * 4 + p)) * 12; pface(p, W / 2 - (s ? 70 : 0), cy - j, R, 'joy', Math.sin(t * 4) * .07, 1, 1, s && s[p] >= s[1 - p]); if (s && s[p] >= s[1 - p]) crown(W / 2 - 70, cy - j - R * (K[KF(p)].ear === 'long' ? 1.75 : 1.3), R * .42);
         if (s) { trophy(W / 2 + 78, cy - 8, R * .85); txt(String(s[p]), W / 2 + 78, cy - R * .3, 34, '#fff', '#B8720A', 7); star(W / 2 + 78, cy + R * .95, 15); }
         name(p, M - PAD - 26, 30);
       });
@@ -748,6 +760,95 @@ function trophy(x, y, r) { c.save(); c.translate(x, y); for (const e of [-1, 1])
 /* Kendi kenarını gösteren renkli şerit */
 const base = (p, h = PAD + 4) => { c.fillStyle = PL[p].c; c.fillRect(0, M - h, W, h + 2); };
 
+/* ───────── Tek kişilik: Robo ─────────
+   Çocuk hep altta (0), Robo üstte (1) oynar. Robo ekrana bir çocuk gibi dokunur; gücü (0-1) her çocuk için ayrı tutulur,
+   çocuk kazandıkça artar, kaybettikçe iki kat hızlı düşer. Böylece üç yarıştan yaklaşık ikisini çocuk kazanır. */
+function Bot(id, g, p, skill) {
+  const e = { id: 'bot' + p, p, x: 0, y: 0, lx: W / 2, ly: M * .6 }; let on = false, rel = 0;
+  const set = (x, y) => { e.lx = x; e.ly = y;[e.x, e.y] = toG(p, x, y); };
+  const b = {
+    g, p, get on() { return on && ptr.has(e.id); },
+    // Öndeyken biraz yavaşlar, gerideyken biraz hızlanır
+    L: (a, z) => lerp(a, z, clamp(skill + clamp((g.score[1 - p] - g.score[p]) * .05, -.2, .2), 0, 1)),
+    press(x, y) { b.lift(); set(x, y); on = true; rel = 0; ptr.set(e.id, e); if (g.down) g.down(e); },
+    lift() { if (!on) return; on = false; ptr.delete(e.id); if (g.up) g.up(e); },
+    tap(x, y) { b.press(x, y); rel = .09; },
+    drag(x, y, sp, dt) { if (!b.on) { b.press(e.lx, e.ly); return; } const dx = x - e.lx, dy = y - e.ly, d = Math.hypot(dx, dy), m = Math.min(1, sp * dt / (d || 1)); set(e.lx + dx * m, e.ly + dy * m); if (g.move) g.move(e); },
+    flick(x, y, dx, dy) { b.press(x, y); set(x + dx, y + dy); if (g.move) g.move(e); b.lift(); },
+    at(x, y) { set(x, y); }
+  };
+  const think = BRAIN[id](b);
+  return dt => { if (rel > 0 && (rel -= dt) <= 0) b.lift(); think(dt); };
+}
+const BRAIN = {
+  balon(b) { let w = 1.2, q = null; return dt => { if ((w -= dt) > 0) return; const C = b.g.B[b.p].filter(o => !o.dead && o.y > 40 && o.y < M - 30); if (!C.length) return; if (!C.includes(q)) q = pick(C); b.tap(q.x + Math.sin(q.ph) * 8, q.y); w = b.L(1.6, .55) * rnd(.7, 1.3) * (q.hp > 1 || q.r > 46 ? .5 : 1); }; },
+  hokey(b) {
+    let j = 0, jt = 0; b.at(W / 2, M * .55 + 34);
+    return dt => {
+      if ((jt -= dt) <= 0) { jt = rnd(.4, .9); j = rnd(-1, 1) * b.L(75, 14); }
+      const o = b.g.balls.map(o => toL(b.p, o.x, o.y)).sort((a, c) => c[1] - a[1])[0], P = b.g.pads[b.p], [, py] = toL(b.p, P.x, P.y); let x, y;
+      if (o[1] < -20) { x = lerp(W / 2, o[0], .5) + j; y = M * .6; } else if (o[1] > py - 8) { x = o[0] + (o[0] < W / 2 ? 78 : -78); y = M - PAD - 50; } else { x = o[0] + j; y = o[1] + 6; }
+      b.drag(x, y + 34, b.L(150, 470), dt);
+    };
+  },
+  halat(b) { let w = .5; return dt => { if ((w -= dt) > 0) return; b.tap(W / 2, M - PAD - 98); w = rnd(.7, 1.3) / b.L(2.4, 6.6); }; },
+  ham(b) { let it = null, w = 0; return dt => { const q = b.g.it; if (q !== it) { it = q; w = q && (q.food || Math.random() < b.L(.3, .08)) ? (b.L(1.35, .42) + rnd(0, .35)) * Math.min(1, q.life / 2.2) : 99; } if (q && (w -= dt) <= 0) { b.tap(W / 2, M - PAD - 56); w = 99; } }; },
+  es(b) { let s = null, w = 0; return dt => { const q = b.g.st[b.p]; if (q !== s) { s = q; w = b.L(4.4, 1.4) * rnd(.75, 1.25); } if (q.done || q.bt || (w -= dt) > 0) return; const wrong = Math.random() < b.L(.28, .06), i = wrong ? Math.random() * q.o.length | 0 : q.o.indexOf(q.a), r = b.g.grid(q.o.length); b.tap(34 + (i % r.cols + .5) * r.w, r.top + ((i / r.cols | 0) + .5) * r.h); w = b.L(2.4, .9); }; },
+  kos(b) { let k = -1, go = 0; return () => { const r = b.g.R[b.p], i = b.g.obs.findIndex(o => o.x > r.d + 10); if (i < 0) return; if (i !== k) { k = i; go = Math.random() < b.L(.5, .04) ? rnd(-40, 18) : clamp(r.v * .33, 55, 100) + rnd(-8, 12); } if (b.g.obs[i].x - r.d < go && r.y === 0) { b.tap(W / 2, M * .6); go = -99; } }; },
+  kule(b) { let n = -1, w = 0, tx = 0, old = 0; return dt => { const s = b.g.st[b.p], x = W / 2 + Math.sin(s.ph) * 128, key = s.fl.length + s.fall.length * .5; if (s.drop || s.wait) { n = -1; old = x; return; } if (n < 0) { n = key; w = b.L(1.5, .25) * rnd(.6, 1.2); tx = clamp((s.fl.length ? s.fl[s.fl.length - 1].x : W / 2) + (rnd(-1, 1) + rnd(-1, 1)) * b.L(62, 12), W / 2 - 112, W / 2 + 112); } w -= dt; if (w <= 0 && (old - tx) * (x - tx) <= 0) b.tap(W / 2, M * .6); old = x; }; },
+  boya(b) {
+    let x = W / 2, y = M * .5, t = 0; const o = b.g.br[b.p];[x, y] = toL(b.p, o.x, o.y); b.at(x, y);
+    return dt => {
+      if ((t -= dt) <= 0 || Math.hypot(o.x - toG(b.p, x, y)[0], o.y - toG(b.p, x, y)[1]) < 24) {
+        t = 1.6; let best = -1e9; const bk = b.g.buckets.find(q => !q.dead && q.t > .8 && Math.hypot(q.x - o.x, q.y - o.y) < b.L(120, 420));
+        if (bk) [x, y] = toL(b.p, bk.x, bk.y); else for (let i = 0; i < 9; i++) { const gx = rnd(24, W - 24), gy = rnd(24, H - 24), v = (b.g.own(gx, gy) === b.p ? -500 : 0) - Math.hypot(gx - o.x, gy - o.y); if (v > best) { best = v;[x, y] = toL(b.p, gx, gy); } }
+      } b.drag(x, y, b.L(190, 560), dt);
+    };
+  },
+  kartopu(b) {
+    let t = .6, x = W / 2, seen = new Set(); b.at(W / 2, M * .7);
+    return dt => {
+      const q = b.g.Q[b.p], my = M - PAD - 74; if ((t -= dt) <= 0) { t = rnd(.5, 1.1) * b.L(1.9, 1); const [ex] = toG(b.p, ...toG(1 - b.p, b.g.Q[1 - b.p].x, 0)); x = Math.random() < b.L(.1, .7) ? ex : rnd(50, W - 50); }
+      for (const o of b.g.balls) if (o.p !== b.p && !seen.has(o)) { const [bx, by] = toL(b.p, o.x, o.y); if (by > my - 210) { seen.add(o); if (Math.abs(bx - q.x) < 62 && Math.random() < b.L(0, .8)) { x = clamp(q.x + (bx > q.x ? -1 : 1) * 110, 50, W - 50); if (Math.abs(x - q.x) < 60) x = q.x + (bx > q.x ? 110 : -110); t = .55; } } }
+      b.drag(clamp(x, 46, W - 46), M * .7, b.L(90, 430), dt);
+    };
+  },
+  patates(b) { let w = .5; return dt => { if (!b.g.ps().some(q => q.p === b.p && !q.fly)) { w = Math.max(w, b.L(.65, .2)); return; } if ((w -= dt) > 0) return; b.tap(W / 2, M - PAD - 62); w = rnd(.7, 1.3) / b.L(2.3, 6.2); }; },
+  heykel(b) { let g = null, w = 0; return dt => { if (b.g.green !== g) { g = b.g.green; w = g ? b.L(1.15, .2) * rnd(.7, 1.3) : Math.random() < b.L(.3, .05) ? rnd(.45, .7) : rnd(.12, .36); } w -= dt; if (g && w <= 0 && !b.on && !b.g.Q[b.p].bad) b.press(W / 2, M - PAD - 66); if (!g && w <= 0 && b.on) b.lift(); }; },
+  balik(b) {
+    const ok = new Map(); let w = .8;
+    return dt => { const q = b.g.Q[b.p]; w -= dt; if (q.st || q.zap || w > 0) return; for (const f of b.g.F()) { if (f.held !== undefined || f.dead) continue; const [fx, fy] = toL(b.p, f.x, f.y), at = fx + (b.p ? -1 : 1) * f.d * f.v * (b.g.ph() + 26 - fy) / 640; if (Math.abs(at - 150) > 12) continue; if (!ok.has(f)) ok.set(f, Math.random() < (f.k === 'jelly' || f.k === 'boot' ? b.L(.22, .04) : b.L(.12, .9))); if (ok.get(f)) { ok.set(f, false); b.tap(W - 96, M - PAD - 62); w = b.L(1.7, .15); return; } } };
+  },
+  uzay(b) {
+    let t = 0, x = W / 2, f = null; b.at(W / 2, M * .62 + 46);
+    return dt => {
+      const q = b.g.Q[b.p], F = b.g.F[b.p]; if ((t -= dt) <= 0) { t = b.L(.75, .22); const C = F.filter(o => o.k !== 'rock' && o.y > 20 && o.y < q.y + 10).sort((a, c) => c.y - a.y - (c.k === 'gem' ? -60 : 0)); f = C[0]; x = f ? f.x : q.x; const r = F.find(o => o.k === 'rock' && o.y > q.y - 210 && o.y < q.y + 20 && Math.abs(o.x - x) < o.r + 34); if (r && Math.random() < b.L(.35, .95)) x = clamp(r.x + (q.x > r.x ? 1 : -1) * (r.r + 46), 36, W - 36); }
+      b.drag(x, M * .62 + 46, b.L(130, 430), dt);
+    };
+  },
+  hafiza(b) { let w = 1; return dt => { const q = b.g.Q[b.p]; if (q.sh || q.done || q.err) { w = b.L(1.5, .5); return; } if ((w -= dt) > 0) return; const s = b.g.seq()[q.i], i = Math.random() < b.L(.2, .04) ? (s + 1 + Math.random() * 3 | 0) % 4 : s, r = b.g.box(i); b.tap(r.x + r.w / 2, r.y + r.h / 2); w = b.L(1.25, .45) * rnd(.8, 1.2); }; },
+  penalti(b) {
+    let key = '', t = 0, x = W / 2, w = 1; b.at(W / 2, M - PAD - 60);
+    return dt => {
+      const g = b.g, k = g.ph + g.turn; if (k !== key) { key = k; t = 0; w = g.turn === b.p ? rnd(1.1, 1.9) : b.L(.45, .12); x = W / 2; if (g.turn === b.p) b.lift(); } t += dt;
+      if (g.turn === b.p) { if (g.ph === 'aim' && t > w) { const by = M * .4, l = rnd(70, 160); b.flick(W / 2, by, l * rnd(-1, 1) * b.L(55, 140) / (by + M - PAD - 46), -l); w = 99; } return; }
+      if (g.ph === 'aim') { if ((w -= dt) <= 0) { w = rnd(.5, 1); x = W / 2 + rnd(-90, 90); } b.drag(x, M - PAD - 60, 260, dt); }
+      else if (g.ph === 'fly' && t > w) { if (w < 9) { w = 9; const o = g.ball, [, gy] = toG(b.p, 0, M - PAD - 64), px = o.x + o.vx * (gy - o.y) / o.vy; x = clamp((b.p ? W - px : px) + rnd(-1, 1) * b.L(260, 60), 60, W - 60); } }
+      if (g.ph === 'fly' && w === 9) b.drag(x, M - PAD - 60, 900, dt);
+    };
+  },
+  // Finallerde rakip değil yardımcı: işi kolaylaştırır ama bitirici dokunuş çocuğa kalır
+  yumurta(b) {
+    let w = 1;
+    return dt => {
+      if ((w -= dt) > 0) return; const g = b.g; if (g.ph === 'knock') { w = .8; b.tap(W / 2, 60); return; } if (g.ph !== 'guard') return;
+      const C = g.cr.filter(k => k.st === 'come'), a = C.find(k => k.big && Math.hypot(k.x - W / 2, k.y - M) < 250), q = a || C.filter(k => toL(b.p, k.x, k.y)[1] > 0 && Math.hypot(k.x - W / 2, k.y - M) < 165)[0]; if (!q) return; const [x, y] = toL(b.p, q.x, q.y); b.tap(x, y); w = a ? .6 : rnd(.9, 1.4);
+    };
+  },
+  camur(b) { let t = 0; return dt => { t += dt; if (b.g.ph === 'dus') { if (!b.on || !b.held) { b.press(W / 2, M * .7); b.held = true; } return; } if (b.g.ph !== 'scrub') return; const R = b.g.MR; b.drag(W / 2 + Math.sin(t * 2.4) * R * .9, (.5 + .45 * Math.sin(t * .55)) * R, 330, dt); }; },
+  roket(b) { return () => { const g = b.g, n = g.F.find(q => q.k === 'star' && q.x > 90), r = g.F.find(q => q.k === 'rock' && q.x > 90 && q.x < 300 && Math.abs(q.y - g.y) < 62); let y = n ? n.y : 0; if (r && !n) y = r.y > g.y ? r.y - 90 : r.y + 90; const want = y - g.y > (b.on ? 6 : 24); if (want && !b.on) b.press(W / 2, M - PAD - 58); else if (!want && b.on) b.lift(); }; }
+};
+
 /* ═════════ OYUNLAR ═════════ */
 const GAMES = {
   /* 1. Balonlar iki yarıda aynı sırayla yükselir; geride kalana daha çok altın balon gelir. */
@@ -757,7 +858,7 @@ const GAMES = {
       const score = [0, 0], B = [[], []], cols = [['#FF4D6D', '#A81335'], ['#7AD13F', '#3E8A12'], ['#B27BFF', '#6A34C4'], ['#FF9A2E', '#B55A00'], ['#FF7FC4', '#B93A82']]; let next = 0, el = 0;
       const pop = (p, b, quiet) => { b.dead = true; const v = b.k === 'gold' ? 3 : 1; score[p] += v; const [x, y] = toG(p, b.x, b.y); burst(x, y, b.k === 'rain' ? CONF : b.c[0], 11, 260, 8); if (!quiet) { ring(x, y, '#fff', 56); plus(p, '+' + v, b.x, b.y, v > 1 ? '#FFD23F' : '#fff', v > 1 ? 44 : 32); } S.pop(); if (v > 1) S.coin(); };
       return {
-        score,
+        score, B,
         update(dt) {
           el += dt; next -= dt;
           if (next <= 0) { next = lerp(.62, .36, clamp(el / 26, 0, 1)) * (mod === 'dev' ? 1.7 : mod === 'firtina' ? .7 : 1); const big = mod === 'dev', x = rnd(big ? 80 : 58, W - (big ? 80 : 58)), r = big ? rnd(56, 66) : rnd(33, 42), sp = (rnd(85, 125) + el * 1.8) * (mod === 'firtina' ? 1.3 : big ? .8 : 1), col = pick(cols), q = Math.random(); for (const p of [0, 1]) { const lag = clamp((score[1 - p] - score[p]) / 40, 0, .16), k = q < .035 ? 'rain' : q < .13 + lag ? 'gold' : ''; B[p].push({ hp: big ? 3 : 1, x, y: M + 60 + (big ? 50 : 0), r, sp, c: k === 'gold' ? ['#FFC21F', '#B87A00'] : col, k, ph: rnd(0, 6) }); } }
@@ -793,7 +894,7 @@ const GAMES = {
         return -1;
       };
       return {
-        score,
+        score, pads, balls,
         update(dt) {
           for (const p of [0, 1]) flash[p] = Math.max(0, flash[p] - dt); if (pause > 0) { pause -= dt; for (const P of pads) { P.x = lerp(P.x, P.tx, .2); P.y = lerp(P.y, P.ty, .2); } return; }
           for (let i = 0; i < 6; i++) { stepPads(dt / 6); for (const b of balls) { const g = step(b, dt / 6); if (g >= 0) { const w = 1 - g; score[w]++; flash[w] = 1.1; S.goal(); shake = CALM ? 0 : 9; confetti(w, 26); burst(b.x, clamp(b.y, 20, H - 20), CONF, 20, 320, 8); plus(w, 'GOL!', W / 2, M * .4, '#FFD23F', 72); if (score[w] >= 5) { this.finish(w); return; } serve(b, g); pause = .9; return; } } }
@@ -818,7 +919,7 @@ const GAMES = {
 
   /* 3. Halat çekme: 2 kez çeken kazanır, kaybeden çamura düşer. */
   halat: {
-    n: 'Halat çekme', say: 'Düğmeye çok hızlı bas! Arkadaşını çamura çek!', col: '#5CB83A', how: 'tap', hud: false, mods: { buz: 'Kaygan buz' },
+    n: 'Halat çekme', say: 'Düğmeye çok hızlı bas! Arkadaşını çamura çek!', solo: 'Düğmeye çok hızlı bas! Robo\'yu çamura çek!', col: '#5CB83A', how: 'tap', hud: false, mods: { buz: 'Kaygan buz' },
     make(mod) {
       const score = [0, 0]; let pos = 0, vel = 0, el = 0, ph = 'play', pt = 0, loser = -1; const press = [0, 0], tug = [0, 0], mud = [0, 0];
       const by = () => M - PAD - 98, br = () => Math.min(80, M * .19);
@@ -855,7 +956,7 @@ const GAMES = {
       const score = [0, 0], st = [0, 1].map(() => ({ t: 9, got: null, bad: 0, chew: 0 })), press = [0, 0]; let it = null, gap = .5, last = '', junkRow = 0, n = 0, dust = 0;
       const y0 = () => Math.min(178, M * .4);
       return {
-        score,
+        score, get it() { return it; },
         update(dt) {
           for (const p of [0, 1]) { const s = st[p]; s.t += dt; s.bad = Math.max(0, s.bad - dt); s.chew = Math.max(0, s.chew - dt); press[p] = Math.max(0, press[p] - dt * 6); }
           if (it) { it.t += dt; it.rot += dt * .9; if (it.taken) { if (it.t > it.taken) { it = null; gap = rnd(.55, 1.1) * (mod ? .55 : 1); } } else if (it.t > it.life) { if (!it.food) { S.boo(); } burst(W / 2, M, '#fff', 8, 120, 6); it = null; gap = rnd(.4, .9); } }
@@ -892,7 +993,7 @@ const GAMES = {
       const grid = (n) => { const cols = n === 4 ? 2 : 3, top = Math.min(136, M * .33), h = (M - PAD - 10 - top) / 2, w = (W - 68) / cols; return { cols, top, h, w }; };
       const pic = (v, x, y, r, sh) => { typeof v === 'number' ? 0 : IT[v] ? (sh ? (c.save(), c.translate(x, y), sprite('is' + v + Math.ceil(r), r * 3, r * 3, () => { IT[v](r, r * .11); c.globalCompositeOperation = 'source-in'; c.fillStyle = '#4B2F6B'; c.fillRect(-r * 2, -r * 2, r * 4, r * 4); }), c.restore()) : item(v, x, y, r)) : sh ? shade(v, x, y + r * .12, r * .82) : face(v, x, y + r * .12, r * .82); };
       return {
-        score,
+        score, st, grid,
         update(dt) { for (const p of [0, 1]) { const s = st[p]; s.t += dt; s.bt = Math.max(0, s.bt - dt); if (s.done) { s.done += dt; if (s.done > .5) st[p] = deal(score[p]); } } },
         down(e) {
           const s = st[e.p]; if (s.done || s.bt > .25) return; const g = grid(s.o.length);
@@ -995,7 +1096,7 @@ const GAMES = {
       const near = e => { let o = br.map((b, i) => ({ i, d: Math.hypot(b.x - e.x, b.y - e.y), free: b.id === null || !ptr.has(b.id) })).filter(q => q.free).sort((a, b) => a.d - b.d); if (!o.length) return null; const own = o.find(q => q.i === e.p); return own && own.d < o[0].d + 130 ? own.i : o[0].i; };
       const pct = () => { const s = cnt[0] + cnt[1] || 1, a = Math.round(cnt[0] / s * 100); return [a, 100 - a]; };
       return {
-        score: [0, 0], br,
+        score: [0, 0], br, get buckets() { return buckets; }, own: (x, y) => cell[(y / CS | 0) * cols + (x / CS | 0)],
         update(dt) {
           bt -= dt; if (bt <= 0) { bt = 6; const x = rnd(70, W - 70), y = rnd(30, M * .55); buckets.push({ x, y: M + y, t: 0 }, { x: W - x, y: M - y, t: 0 }); A.tone(700, .15, { to: 1100, v: .14 }); }
           for (const b of buckets) b.t += dt;
@@ -1018,12 +1119,12 @@ const GAMES = {
 
   /* Kartopu: parmakla kaç, atış kendiliğinden. Geride kalan daha sık atar. */
   kartopu: {
-    n: 'Kartopu', say: 'Parmağını sürükle! Kartoplarından kaç, arkadaşını vur!', col: '#4FA3E3', time: 32, how: 'drag', hudTop: true, mods: { dev: 'Dev kartopu', uclu: 'Üçlü atış' },
+    n: 'Kartopu', say: 'Parmağını sürükle! Kartoplarından kaç, arkadaşını vur!', solo: 'Parmağını sürükle! Kartoplarından kaç, Robo\'yu vur!', col: '#4FA3E3', time: 32, how: 'drag', hudTop: true, mods: { dev: 'Dev kartopu', uclu: 'Üçlü atış' },
     make(mod) {
       const score = [0, 0], Q = [0, 1].map(() => ({ x: W / 2, tx: W / 2, cd: .8, hit: 0, safe: 0, thr: 0, ph: 0 })), BR = mod === 'dev' ? 25 : 14, walls = [84, 220, 356].map(x => ({ x, hp: 3, t: 0 })), pen = { x: -30, d: 1, spin: 0 }; let B = [];
       const y0 = () => M - PAD - 74, aim = e => { Q[e.p].tx = clamp(e.lx, 44, W - 44); };
       return {
-        score, Q,
+        score, Q, get balls() { return B; },
         update(dt) {
           for (const p of [0, 1]) {
             const q = Q[p]; q.safe = Math.max(0, q.safe - dt); q.thr = Math.max(0, q.thr - dt * 4); if (q.hit > 0) { q.hit -= dt; continue; }
@@ -1054,7 +1155,7 @@ const GAMES = {
 
   /* Sıcak patates: sende ise hızlı bas, karşıya at. Ne zaman patlayacağı belli değil. */
   patates: {
-    n: 'Sıcak patates', say: 'Patates sana gelince hızlı hızlı bas, arkadaşına at! Sende patlamasın!', col: '#DD5B36', how: 'tap', hud: false, mods: { cift: 'İki patates' },
+    n: 'Sıcak patates', say: 'Patates sana gelince hızlı hızlı bas, arkadaşına at! Sende patlamasın!', solo: 'Patates sana gelince hızlı hızlı bas, Robo\'ya at! Sende patlamasın!', col: '#DD5B36', how: 'tap', hud: false, mods: { cift: 'İki patates' },
     make(mod) {
       const score = [0, 0], press = [0, 0]; let ps = [], ph = 'play', pt = 0, loser = -1, beep = 0;
       const hy = () => Math.min(132, M * .3), cyy = () => Math.min(222, M * .53), need = p => 5 + clamp(score[p] - score[1 - p], -1, 2);
@@ -1127,7 +1228,7 @@ const GAMES = {
       const score = [0, 0], RX = 150, PH = () => Math.min(118, M * .29), Q = [0, 1].map(() => ({ st: 0, len: 0, got: null, zap: 0, joy: 0 })), press = [0, 0]; let F = [], next = 0, lane = 0;
       const KD = { small: [1, 15, '#FF9A2E'], big: [2, 23, '#4CD6A0'], gold: [3, 15, '#FFD23F'], boot: [0, 17], jelly: [-1, 18] };
       return {
-        score, F: () => F, Q,
+        score, F: () => F, Q, ph: PH,
         update(dt) {
           next -= dt; if (next <= 0) { next = .5; const h = PH(), q = Math.random(), k = mod && q < .5 ? 'gold' : q < .1 ? 'jelly' : q < .2 ? 'boot' : q < .3 ? 'gold' : q < .58 ? 'big' : 'small', d = Math.random() < .5 ? 1 : -1; lane = (lane + 2 + (Math.random() * 2 | 0)) % 5; F.push({ k, x: d > 0 ? -40 : W + 40, y: M + (lane - 2) * (h - 26) / 2, d, v: (k === 'gold' ? 150 : k === 'big' ? 70 : k === 'small' ? rnd(85, 120) : 55), r: KD[k][1], ph: rnd(0, 6) }); }
           for (const f of F) { if (f.held !== undefined) continue; f.x += f.d * f.v * dt; f.ph += dt * 8; if (f.x < -60 || f.x > W + 60) f.dead = true; }
@@ -1183,7 +1284,7 @@ const GAMES = {
       const nextRd = () => { rd++; seq = []; for (let i = 0; i < LEN[rd]; i++) { let v; do v = Math.random() * 4 | 0; while (v === seq[i - 1]); seq.push(v); } lim = 8 + LEN[rd] * 2; end = 0; first = -1; for (const q of Q) Object.assign(q, { sh: { k: 0, t: -.5 }, i: 0, lit: -1, lt: 0, err: 0, done: 0 }); }; nextRd();
       const box = i => { const top = 82, w = (W - 44) / 2, h = (M - PAD - 14 - top) / 2; return { x: 22 + (i % 2) * w, y: top + (i / 2 | 0) * h, w, h }; };
       return {
-        score, Q, seq: () => seq,
+        score, Q, seq: () => seq, box,
         update(dt) {
           if (end) { end += dt; if (end > 1.1) { if (rd >= LEN.length - 1) this.finish(score[0] === score[1] ? -1 : score[0] > score[1] ? 0 : 1); else nextRd(); } return; }
           let shown = false;
@@ -1212,7 +1313,7 @@ const GAMES = {
       const by0 = () => M * .4, gl = () => M - PAD - 46, place = () => { const [x, y] = toG(s, W / 2, by0()); b = { x, y, vx: 0, vy: 0, r: 0 }; ph = 'aim'; pt = 0; aim = null; }; place();
       const shoot = (tx, pow) => { const D = .98 - .3 * pow, [gx] = toG(s, clamp(tx, W / 2 - GW / 2 + BR, W / 2 + GW / 2 - BR), 0), [, gy] = toG(1 - s, 0, gl() - 18); b.vx = (gx - b.x) / D; b.vy = (gy - b.y) / D; ph = 'fly'; pt = 0; aim = null; S.puck(1); S.hit(); };
       return {
-        score, shots, get turn() { return s; }, get ph() { return ph; }, K2,
+        score, shots, get turn() { return s; }, get ph() { return ph; }, get ball() { return b; }, K2,
         update(dt) {
           pt += dt; for (const p of [0, 1]) K2[p] += clamp(KT[p] - K2[p], -420 * dt, 420 * dt); const k = 1 - s;
           if (ph === 'aim') { if (pt > 8) shoot(rnd(100, 340), .1); }
@@ -1239,19 +1340,19 @@ const GAMES = {
 
   /* 9. Birlikte: yumurtayı yaramazlardan korurlar. Kaybetmek yok, yalnız biraz uzar. */
   yumurta: {
-    n: 'Yumurtayı koru', say: 'Şimdi birliktesiniz! Yaramazlara dokunun, yumurtayı koruyun! Büyük ayıya ikiniz birden dokunun!', col: '#2FA36B', how: 'tap', hud: false, coop: true,
+    n: 'Yumurtayı koru', say: 'Şimdi birliktesiniz! Yaramazlara dokunun, yumurtayı koruyun! Büyük ayıya ikiniz birden dokunun!', solo: 'Şimdi Robo sana yardım ediyor! Yaramazlara dokun, yumurtayı koru!', col: '#2FA36B', how: 'tap', hud: false, coop: true,
     make(mod) {
       const left = BABY.filter(b => !save.album.includes(b)), isNew = left.length > 0, baby = pick(isNew ? left : BABY); let warm = 0, cr = [], next = .4, el = 0, wob = 0, ph = 'guard', pt = 0, bears = 0, told = 0; const knock = [0, 0], gl = [];
       const flee = (k, a) => { k.st = 'flee'; k.a = a; k.t = 0; S.boo(); burst(k.x, k.y, '#fff', 8, 170, 6); };
       return {
-        score: [0, 0], get warm() { return warm; }, cr,
+        score: [0, 0], get warm() { return warm; }, get ph() { return ph; }, cr,
         update(dt) {
           el += dt; wob = Math.max(0, wob - dt * 1.6);
           if (ph === 'guard') {
             warm = Math.min(1, warm + dt / 27); next -= dt;
             if (next <= 0 && warm < .96) { next = lerp(1.15, .68, warm); const s = Math.random() < .5 ? 0 : 1, side = Math.random(); let x, y; if (side < .5) { x = rnd(40, W - 40); y = M + 60; } else { x = side < .75 ? -40 : W + 40; y = rnd(M * .3, M * .85); }[x, y] = toG(s, x, y); cr.push({ k: pick(['fare', 'karga', 'fare']), x, y, st: 'come', t: 0, sp: rnd(62, 88) + warm * 34, r: 27, s, ph: rnd(0, 6) }); }
-            if ((bears === 0 && warm > .3) || (bears === 1 && warm > .68)) { bears++; cr.push({ k: 'ayi', x: bears % 2 ? -60 : W + 60, y: M, st: 'come', t: 0, sp: 34, r: 50, s: 0, ph: 0, big: true, h: [-9, -9] }); say('Ayı geldi! İkiniz birden dokunun!'); A.tone(110, .5, { to: 80, type: 'sawtooth', v: .13 }); }
-            if (warm >= 1) { ph = 'knock'; pt = 0; for (const k of cr) if (k.st === 'come') flee(k, Math.atan2(k.y - M, k.x - W / 2)); say('Yumurta çatlıyor! İkiniz de yumurtaya vurun!'); }
+            if ((bears === 0 && warm > .3) || (bears === 1 && warm > .68)) { bears++; cr.push({ k: 'ayi', x: bears % 2 ? -60 : W + 60, y: M, st: 'come', t: 0, sp: 34, r: 50, s: 0, ph: 0, big: true, h: [-9, -9] }); say(two('Ayı geldi! İkiniz birden dokunun!', 'Ayı geldi! Robo ile birlikte dokun!')); A.tone(110, .5, { to: 80, type: 'sawtooth', v: .13 }); }
+            if (warm >= 1) { ph = 'knock'; pt = 0; for (const k of cr) if (k.st === 'come') flee(k, Math.atan2(k.y - M, k.x - W / 2)); say(two('Yumurta çatlıyor! İkiniz de yumurtaya vurun!', 'Yumurta çatlıyor! Yumurtaya vur!')); }
           } else if (ph === 'knock') { pt += dt; } else { pt += dt; if (pt > 2.2 && !told) { told = 1; go(Final(baby, isNew, 'yumurta')); } }
           for (const k of cr) { k.t += dt; k.ph += dt * 9; if (k.st === 'come') { const dx = W / 2 - k.x, dy = M - k.y, d = Math.hypot(dx, dy); k.x += dx / d * k.sp * dt; k.y += dy / d * k.sp * dt; if (d < (k.big ? 92 : 70)) { warm = Math.max(0, warm - (k.big ? .1 : .05) * clamp(1 - (el - 24) / 20, 0, 1)); /* uzarsa ceza erir, final hep biter */ wob = 1; S.hit(); shake = CALM ? 0 : 5; k.st = 'flee'; k.a = Math.atan2(-dy, -dx); k.t = 0; k.stole = true; } } else { k.x += Math.cos(k.a) * 430 * dt; k.y += Math.sin(k.a) * 430 * dt; } }
           for (let i = cr.length - 1; i >= 0; i--) if (cr[i].st === 'flee' && cr[i].t > 1.3) cr.splice(i, 1);
@@ -1281,7 +1382,7 @@ const GAMES = {
 
   /* Birlikte 2: çamuru ovalayıp temizlerler, sonra duşu ikisi birden açar. */
   camur: {
-    n: 'Çamurlu sürpriz', say: 'Şimdi birliktesiniz! Parmaklarınızla ovun! Çamurun altından kim çıkacak?', col: '#9A6238', how: 'drag', hud: false, coop: true,
+    n: 'Çamurlu sürpriz', say: 'Şimdi birliktesiniz! Parmaklarınızla ovun! Çamurun altından kim çıkacak?', solo: 'Şimdi Robo sana yardım ediyor! Parmağınla ov! Çamurun altından kim çıkacak?', col: '#9A6238', how: 'drag', hud: false, coop: true,
     make() {
       const z = prize('camur'), R = Math.min(96, M * .24), MR = R * 1.72, CS = 14, cells = [], pos = new Map(), hold = [null, null]; let clean = 0, ph = 'scrub', pt = 0, dus = 0, el = 0, throwT = 3, fly = null, n = 0, foam = [], drops = [], sq = 0;
       const k = Math.min(PX, 1.6), mc = document.createElement('canvas'); mc.width = mc.height = Math.ceil(MR * 2.3 * k); const mx = mc.getContext('2d'), O = MR * 1.15; mx.scale(k, k); mx.fillStyle = '#7A4F2B'; mx.beginPath(); for (let i = 0; i <= 80; i++) { const a = i / 80 * TAU, q = MR * (1 + .06 * Math.sin(a * 7) + .04 * Math.cos(a * 11)); mx.lineTo(O + Math.cos(a) * q, O + Math.sin(a) * q); } mx.fill(); for (let i = 0; i < 46; i++) { const a = i * 2.4, q = MR * .92 * Math.sqrt(i / 46); mx.fillStyle = i % 2 ? '#8E6038' : '#68411F'; mx.beginPath(); mx.ellipse(O + Math.cos(a) * q, O + Math.sin(a) * q, 11 + i % 7, 6 + i % 5, a, 0, TAU); mx.fill(); }
@@ -1295,7 +1396,7 @@ const GAMES = {
           if (ph === 'scrub') {
             throwT -= dt; if (throwT <= 0 && n < 6 && clean < .8) { throwT = rnd(3.6, 5); n++; const a = rnd(0, TAU); fly = { x: W / 2 + rnd(-.6, .6) * MR, y: M + rnd(-.6, .6) * MR, sx: Math.random() < .5 ? -30 : W + 30, sy: M + rnd(-1, 1) * M * .7, t: 0 }; A.tone(300, .4, { to: 700, v: .08, type: 'sine' }); }
             if (fly) { fly.t += dt / .7; if (fly.t >= 1) { const x = fly.x - W / 2, y = fly.y - M; mx.fillStyle = '#7A4F2B'; mx.beginPath(); for (let i = 0; i <= 20; i++) { const a = i / 20 * TAU, q = 34 * (1 + .16 * Math.sin(a * 5)); mx.lineTo(O + x + Math.cos(a) * q, O + y + Math.sin(a) * q); } mx.fill(); for (const q of cells) if (Math.hypot(q.x - x, q.y - y) < 32) q.d = 1; burst(fly.x, fly.y, '#7A4F2B', 14, 260, 8); S.splash(); fly = null; } }
-            if (clean > .93 || el > 75) { mx.clearRect(0, 0, O * 2, O * 2); ph = 'dus'; pt = 0; S.goal(); say('Şimdi ikiniz birden düğmeye basılı tutun, duşu açın!'); }
+            if (clean > .93 || el > 75) { mx.clearRect(0, 0, O * 2, O * 2); ph = 'dus'; pt = 0; S.goal(); say(two('Şimdi ikiniz birden düğmeye basılı tutun, duşu açın!', 'Şimdi düğmeye basılı tut, duşu aç!')); }
           } else if (ph === 'dus') {
             for (const p of [0, 1]) if (hold[p] !== null && !ptr.has(hold[p])) hold[p] = null; const on = pt > 12 ? hold[0] !== null || hold[1] !== null : hold[0] !== null && hold[1] !== null; dus = clamp(dus + (on ? dt / 2 : -dt * .15), 0, 1); if (on) { if (Math.random() < dt * 14) A.noise(.12, { v: .1, f: 3200 }); for (let i = 0; i < 2; i++) drops.push({ x: W / 2 + rnd(-MR, MR), y: M + rnd(-MR, MR), t: 0 }); } if (dus >= 1) { ph = 'son'; pt = 0; keep(z); S.win(); confetti(0, 40); confetti(1, 40); burst(W / 2, M, ['#fff', '#8FE3FF', '#FFD23F'], 46, 460, 11); say(K[z.k].n + '!'); }
           } else if (pt > 2.3 && !trans) go(Final(z.k, z.isNew, 'camur'));
@@ -1317,7 +1418,7 @@ const GAMES = {
 
   /* Birlikte 3: her çocuk roketi kendinden uzağa iter; yolu ancak birlikte bulurlar. */
   roket: {
-    n: 'Roketle uç', say: 'Şimdi birliktesiniz! Düğmene basılı tutunca roket karşıya gider. Birlikte yıldızları toplayın!', col: '#2B3C9E', how: 'hold', hud: false, coop: true,
+    n: 'Roketle uç', say: 'Şimdi birliktesiniz! Düğmene basılı tutunca roket karşıya gider. Birlikte yıldızları toplayın!', solo: 'Şimdi Robo sana yardım ediyor! Düğmene basılı tutunca roket yukarı gider, aşağı Robo indirir. Yıldızları toplayın!', col: '#2B3C9E', how: 'hold', hud: false, coop: true,
     make() {
       const z = prize('roket'), AM = Math.min(142, M * .34), hold = [null, null], F = [], LEN = 27; let y = 0, v = 0, t = 0, got = 0, dizzy = 0, ph = 'fly', pt = 0, next = .5, wave = 0, px = W + 170, rot = 0;
       return {
@@ -1365,8 +1466,8 @@ function loop(t) {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { ptr.clear(); if (A.x) A.x.suspend(); if (window.speechSynthesis) speechSynthesis.cancel(); } else { last = performance.now(); if (A.x) A.x.resume().catch(() => { }); } });
 addEventListener('resize', resize); if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', () => setTimeout(resize, 60));
-scene = Home(); if (!K[save.k[0]] || !K[save.k[1]]) save.k = ['aslan', 'dino']; resize(); requestAnimationFrame(loop); setTimeout(resize, 350);
-window.KAPIS = { GAMES, HAT, FRIENDS, Wheel, Gift, ptr, move(e) { if (scene.move) scene.move(e); }, toG, save, get scene() { return scene; }, set scene(s) { trans = null; scene = s; }, Home, List, Album, Intro, Play, Result, Final, frame, render, get size() { return { W, H, M, PAD, SC, ROT }; }, get cup() { return cup; }, set cup(v) { cup = v; }, startCup, tap(p, x, y, id = 90 + p) { const [gx, gy] = toG(p, x, y); const e = { id, p, x: gx, y: gy, lx: x, ly: y }; ptr.set(id, e); scene.down && scene.down(e); }, lift(p, id = 90 + p) { const e = ptr.get(id); ptr.delete(id); if (e && scene.up) scene.up(e); } };
+scene = Home(); if (!K[save.k[0]] || !K[save.k[1]]) save.k = ['aslan', 'dino']; seats(); resize(); requestAnimationFrame(loop); setTimeout(resize, 350);
+window.KAPIS = { GAMES, Bot, seats, HAT, FRIENDS, Wheel, Gift, ptr, move(e) { if (scene.move) scene.move(e); }, toG, save, get scene() { return scene; }, set scene(s) { trans = null; scene = s; }, Home, List, Album, Intro, Play, Result, Final, frame, render, get size() { return { W, H, M, PAD, SC, ROT }; }, get cup() { return cup; }, set cup(v) { cup = v; }, startCup, tap(p, x, y, id = 90 + p) { const [gx, gy] = toG(p, x, y); const e = { id, p, x: gx, y: gy, lx: x, ly: y }; ptr.set(id, e); scene.down && scene.down(e); }, lift(p, id = 90 + p) { const e = ptr.get(id); ptr.delete(id); if (e && scene.up) scene.up(e); } };
 }
 </script>
 </body>
